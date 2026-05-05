@@ -783,7 +783,7 @@
                 },
                 // 表格2: 气态/第2组
                 table2: {
-                    psv: [50, 200, 1000, 3000], ps: [200, 1000],
+                    psv: [50, 200, 1000, 3000], ps: [1000, 3000],
                     m: [
                         ['SEP', 'I', 'II', 'III', 'IV'],
                         ['I', 'II', 'III', 'IV', 'IV'],
@@ -794,11 +794,11 @@
                 },
                 // 表格3: 液态/第1组
                 table3: {
-                    psv: [200, 1000, 5000, 10000], ps: [500, 1000],
+                    psv: [200], ps: [10, 500],
                     m: [
-                        ['SEP', 'I', 'II', 'III', 'IV'],
-                        ['I', 'II', 'III', 'IV', 'IV'],
-                        ['II', 'III', 'IV', 'IV', 'IV']
+                        ['SEP', 'I'],
+                        ['I',   'II'],
+                        ['II',  'III']
                     ],
                     minPS: 0.5, minV: 1,
                     name: { zh: '表格 3', en: 'Table 3' }
@@ -820,13 +820,12 @@
             generator: {
                 // 表格5: 锅炉/火焰加热
                 table5: {
-                    psv: [25, 100, 500, 2500], ps: [200, 1000],
+                    psv: [50, 200, 3000], ps: [32],
                     m: [
-                        ['SEP', 'I', 'II', 'III', 'IV'],
-                        ['I', 'II', 'III', 'IV', 'IV'],
-                        ['II', 'III', 'IV', 'IV', 'IV']
+                        ['I', 'II', 'III', 'IV'],
+                        ['I', 'II', 'III', 'IV']
                     ],
-                    minPS: 0.5,
+                    minPS: 0.5, minV: 2,
                     name: { zh: '表格 5', en: 'Table 5' }
                 }
             },
@@ -990,6 +989,65 @@
             return `PS·V分界: ${psvLabels.join(' / ')} bar·L\nPS分界: ${psLabels.join(' / ')} bar`;
         }
 
+        // 容器分类函数 (Annex II Tables 4-5)
+        function classifyTable4(ps, volume) {
+            if (ps <= 0.5 || volume <= 1) return 'SEP';
+            if (ps > 1000) return volume < 10 ? 'I' : 'II';
+            if (ps <= 10) return 'SEP';
+            const psv = ps * volume;
+            if (psv <= 10000) return 'SEP';
+            return ps <= 500 ? 'I' : 'II';
+        }
+        function classifyTable5(ps, volume) {
+            if (ps <= 0.5 || volume <= 2) return 'SEP';
+            if (volume > 1000) return 'IV';
+            const psv = ps * volume;
+            if (psv <= 50) return 'I';
+            if (psv <= 200) return 'II';
+            if (psv <= 3000) return 'III';
+            return 'IV';
+        }
+
+        // 管道分类函数 (Annex II Tables 6-9)
+        function classifyTable6(ps, dn) {
+            if (ps <= 0.5 || dn <= 25) return 'SEP';
+            const psdn = ps * dn;
+            if (dn <= 100) return psdn <= 1000 ? 'SEP' : 'I';
+            if (dn <= 350) return psdn <= 3500 ? 'II' : 'III';
+            return 'III';
+        }
+        function classifyTable7(ps, dn, ts) {
+            if (ps <= 0.5 || dn <= 32) return 'SEP';
+            const psdn = ps * dn;
+            let cat;
+            if (dn <= 100) {
+                cat = psdn <= 1000 ? 'SEP' : 'I';
+            } else if (dn <= 350) {
+                if (psdn <= 3500) cat = 'I';
+                else if (psdn <= 5000) cat = 'II';
+                else cat = 'III';
+            } else {
+                cat = 'III';
+            }
+            if (ts > 350 && cat === 'II') cat = 'III';
+            return cat;
+        }
+        function classifyTable8(ps, dn) {
+            if (ps <= 0.5 || dn <= 25) return 'SEP';
+            const psdn = ps * dn;
+            if (psdn <= 2000) return 'SEP';
+            if (ps <= 10) return 'I';
+            if (ps <= 500) return 'II';
+            return 'III';
+        }
+        function classifyTable9(ps, dn) {
+            if (ps <= 0.5 || ps <= 10 || dn <= 200) return 'SEP';
+            const psdn = ps * dn;
+            if (psdn <= 5000) return 'SEP';
+            if (ps <= 500) return 'I';
+            return 'II';
+        }
+
         // 计算分类（主函数）
         function calculateCategory(data) {
             let category = 'SEP';
@@ -1035,10 +1093,9 @@
 
             // 便携式灭火器 → 最低 Category III (Annex II Table 2)
             if (addInfo === 'extinguisher') {
-                product = { zh: (ps * volume).toFixed(1) + ' bar·L', en: (ps * volume).toFixed(1) + ' bar·L' };
                 const p = ps * volume;
-                if (p <= 200) category = 'III';
-                else category = 'IV';
+                product = { zh: p.toFixed(1) + ' bar·L', en: p.toFixed(1) + ' bar·L' };
+                category = p <= 3000 ? 'III' : 'IV';
                 return {
                     category: category,
                     table: { zh: '表格 2（特殊情况）', en: 'Table 2 (Special Case)' },
@@ -1049,10 +1106,11 @@
 
             // 压力锅 → 最低Category III (Annex II Table 5)
             if (addInfo === 'cooker') {
-                product = { zh: (ps * volume).toFixed(1) + ' bar·L', en: (ps * volume).toFixed(1) + ' bar·L' };
                 const p = ps * volume;
-                if (p <= 50) category = 'III';
-                else category = 'IV';
+                product = { zh: p.toFixed(1) + ' bar·L', en: p.toFixed(1) + ' bar·L' };
+                const rawCat = classifyTable5(ps, volume);
+                const catRank = { 'SEP': 0, 'I': 1, 'II': 2, 'III': 3, 'IV': 4 };
+                category = catRank[rawCat] < 3 ? 'III' : rawCat;
                 return {
                     category: category,
                     table: { zh: '表格 5（特殊情况）', en: 'Table 5 (Special Case)' },
@@ -1106,15 +1164,9 @@
 
                 } else {
                     // 表格4: 液态+第2组
-                    tbl = pedTables.vessel.table4;
-                    entry = entryChecks.vessel.table4;
-                    if (!checkEntry(entry, ps, volume, 0, product)) {
-                        category = 'SEP';
-                    } else {
-                        category = classifyByMatrix(tbl, ps, product);
-                    }
-                    tableName = tbl.name;
-                    verification = `液态+第2组 / Liquid + Group 2\n${getThresholdsDesc(tbl)}\n入口条件: PS>10, V>1L, PS·V>10000 bar·L (或PS>1000bar)`;
+                    category = classifyTable4(ps, volume);
+                    tableName = pedTables.vessel.table4.name;
+                    verification = `液态+第2组 / Liquid + Group 2\n入口条件: PS>10 bar, (V>10L 或 PS·V>10000 bar·L) 或 PS>1000 bar`;
                 }
 
                 product = { zh: product.toFixed(1) + ' bar·L', en: product.toFixed(1) + ' bar·L' };
@@ -1123,73 +1175,41 @@
             // --- 锅炉/火焰加热 ---
             else if (equipType === 'generator') {
                 product = ps * volume;
-                const tbl = pedTables.generator.table5;
-                if (ps <= tbl.minPS || volume <= 2) {
-                    category = 'SEP';
-                } else {
-                    category = classifyByMatrix(tbl, ps, product);
-                }
-                tableName = tbl.name;
-                verification = `锅炉 / Fired Boiler\n${getThresholdsDesc(tbl)}\n入口条件: V>2L`;
+                category = classifyTable5(ps, volume);
+                tableName = pedTables.generator.table5.name;
+                verification = `锅炉 / Fired Boiler\nPS·V分界: 50 / 200 / 3000 bar·L，V上限: 1000 L\n入口条件: V>2L`;
                 product = { zh: product.toFixed(1) + ' bar·L', en: product.toFixed(1) + ' bar·L' };
             }
 
             // --- 管道 或 按DN评估的压力附件 ---
             else if (equipType === 'piping' || (equipType === 'pressureAccessory' && assessment === 'dn')) {
                 product = ps * dn;
-                let entry, tbl;
+                const ts = parseFloat(data.ts) || 20;
 
                 if (fluidState === 'gaseous' && fluidGroup === 1) {
-                    // 表格6
-                    tbl = pedTables.piping.table6;
-                    entry = entryChecks.piping.table6;
-                    if (!checkEntry(entry, ps, 0, dn, product)) {
-                        category = 'SEP';
-                    } else {
-                        category = classifyByMatrix(tbl, ps, product);
-                        // 管道含不稳定气体 → 最低 Cat III (Annex II Table 6)
-                        if (unstableGas && (category === 'I' || category === 'II')) {
-                            category = 'III';
-                        }
-                    }
-                    tableName = tbl.name;
-                    verification = `管道-气态+第1组 / Piping - Gas + Group 1\n入口条件: DN>${entry.minDN}`;
+                    // 表格6: 气态+第1组
+                    category = classifyTable6(ps, dn);
+                    if (unstableGas && (category === 'I' || category === 'II')) category = 'III';
+                    tableName = pedTables.piping.table6.name;
+                    verification = `管道-气态+第1组 / Piping - Gas + Group 1\n入口条件: PS>0.5 bar, DN>25 mm`;
 
                 } else if (fluidState === 'gaseous' && fluidGroup === 2) {
-                    // 表格7
-                    tbl = pedTables.piping.table7;
-                    entry = entryChecks.piping.table7;
-                    if (!checkEntry(entry, ps, 0, dn, product)) {
-                        category = 'SEP';
-                    } else {
-                        category = classifyByMatrix(tbl, ps, product);
-                    }
-                    tableName = tbl.name;
-                    verification = `管道-气态+第2组 / Piping - Gas + Group 2\n入口条件: DN>${entry.minDN}, PS·DN>${entry.checkPSODN} bar·mm`;
+                    // 表格7: 气态+第2组 (TS>350°C时II→III)
+                    category = classifyTable7(ps, dn, ts);
+                    tableName = pedTables.piping.table7.name;
+                    verification = `管道-气态+第2组 / Piping - Gas + Group 2\n入口条件: PS>0.5 bar, DN>32 mm`;
 
                 } else if (fluidState === 'liquid' && fluidGroup === 1) {
-                    // 表格8
-                    tbl = pedTables.piping.table8;
-                    entry = entryChecks.piping.table8;
-                    if (!checkEntry(entry, ps, 0, dn, product)) {
-                        category = 'SEP';
-                    } else {
-                        category = classifyByMatrix(tbl, ps, product);
-                    }
-                    tableName = tbl.name;
-                    verification = `管道-液态+第1组 / Piping - Liquid + Group 1\n入口条件: DN>${entry.minDN}, PS·DN>${entry.checkPSODN} bar·mm`;
+                    // 表格8: 液态+第1组
+                    category = classifyTable8(ps, dn);
+                    tableName = pedTables.piping.table8.name;
+                    verification = `管道-液态+第1组 / Piping - Liquid + Group 1\n入口条件: PS>0.5 bar, DN>25 mm`;
 
                 } else {
                     // 表格9: 液态+第2组
-                    tbl = pedTables.piping.table9;
-                    entry = entryChecks.piping.table9;
-                    if (!checkEntry(entry, ps, 0, dn, product)) {
-                        category = 'SEP';
-                    } else {
-                        category = classifyByMatrix(tbl, ps, product);
-                    }
-                    tableName = tbl.name;
-                    verification = `管道-液态+第2组 / Piping - Liquid + Group 2\n入口条件: PS>${entry.minEntryPS}, DN>${entry.minDN}, PS·DN>${entry.checkPSODN} bar·mm`;
+                    category = classifyTable9(ps, dn);
+                    tableName = pedTables.piping.table9.name;
+                    verification = `管道-液态+第2组 / Piping - Liquid + Group 2\n入口条件: PS>10 bar, DN>200 mm`;
                 }
 
                 product = { zh: product.toFixed(0) + ' bar·mm', en: product.toFixed(0) + ' bar·mm' };
